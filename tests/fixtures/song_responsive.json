@@ -1,0 +1,66 @@
+{
+  "musicResponsiveListItemRenderer": {
+    "playlistItemData": { "videoId": "kabar_vid_01" },
+    "thumbnail": {
+      "musicThumbnailRenderer": {
+        "thumbnail": {
+          "thumbnails": [
+            { "url": "https://lh3.googleusercontent.com/abc123=w60-h60-l90-rj", "width": 60, "height": 60 },
+            { "url": "https://lh3.googleusercontent.com/abc123=w120-h120-l90-rj", "width": 120, "height": 120 }
+          ]
+        }
+      }
+    },
+    "flexColumns": [
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "Kabar Bahagia",
+                "navigationEndpoint": {
+                  "watchEndpoint": { "videoId": "kabar_vid_01", "playlistId": "RDAMVMkabar" }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              { "text": "Song" },
+              { "text": " • " },
+              {
+                "text": "Rumahsakit",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "UCrumahsakit01",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                    }
+                  }
+                }
+              },
+              { "text": " • " },
+              {
+                "text": "Satu",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "MPREsatu01",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+                    }
+                  }
+                }
+              },
+              { "text": " • " },
+              { "text": "3:20" }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
