@@ -12,7 +12,7 @@ First public release prepared for GitHub.
 
 ### Added
 
-- A full Spotify-style profile page: photo, name, handle, collection
+- A full profile page: photo, name, handle, collection
   stats, top artists and tracks, public playlists, recently played.
 - Local profile editing (display name and bio), stored on the computer and
   kept across logout/login.
