@@ -1,0 +1,33 @@
+# Rust / Tauri
+/target/
+gen/
+*.pdb
+
+# Node (tooling only; the frontend is static)
+node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local backups and scratch
+*.bak
+*.bak-*
+*.keep
+shots/
+
+# Secrets and signing material — never commit these
+.env
+.env.*
+*.p12
+*.pfx
+*.cer
+*.key
+*.pem
