@@ -1,5 +1,10 @@
 # Vitra
 
+[![Latest release](https://img.shields.io/github/v/release/satpou/vitra?style=flat-square&color=4C8BF5)](https://github.com/satpou/vitra/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/satpou/vitra/total?style=flat-square&color=4C8BF5)](https://github.com/satpou/vitra/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4C8BF5?style=flat-square)](LICENSE)
+[![Platform: macOS](https://img.shields.io/badge/platform-macOS-4C8BF5?style=flat-square)](#download)
+
 Vitra is a desktop music player based on YouTube Music, built with
 [Rust](https://www.rust-lang.org/) and [Tauri v2](https://tauri.app/).
 **Vitra is currently macOS-only** (Apple Silicon and Intel); there are no
