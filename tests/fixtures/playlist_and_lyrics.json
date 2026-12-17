@@ -1,0 +1,118 @@
+{
+  "playlistsResponse": {
+    "items": [
+      {
+        "musicTwoRowItemRenderer": {
+          "title": { "runs": [{ "text": "Liked Music" }] },
+          "subtitle": { "runs": [{ "text": "Auto playlist" }] },
+          "navigationEndpoint": { "browseEndpoint": { "browseId": "VLLM" } }
+        }
+      },
+      {
+        "musicTwoRowItemRenderer": {
+          "title": { "runs": [{ "text": "Night Drive" }] },
+          "subtitle": { "runs": [{ "text": "Playlist • 18 songs" }] },
+          "thumbnail": {
+            "musicThumbnailRenderer": {
+              "thumbnail": {
+                "thumbnails": [
+                  { "url": "https://yt3.googleusercontent.com/nightdrive_pl=w120-h120", "width": 120, "height": 120 }
+                ]
+              }
+            }
+          },
+          "navigationEndpoint": { "browseEndpoint": { "browseId": "VLPL_night_01" } }
+        }
+      }
+    ]
+  },
+  "nextResponse": {
+    "videoDetails": {
+      "videoId": "cherry_vid_03",
+      "title": "Cherry Waves",
+      "author": "Deftones",
+      "lengthSeconds": "317"
+    },
+    "contents": {
+      "singleColumnMusicWatchNextResultsRenderer": {
+        "tabbedRenderer": {
+          "watchNextTabbedResultsRenderer": {
+            "tabs": [
+              {
+                "tabRenderer": {
+                  "title": "Up next",
+                  "content": {
+                    "musicQueueRenderer": {
+                      "content": {
+                        "playlistPanelRenderer": {
+                          "contents": [
+                            {
+                              "playlistPanelVideoRenderer": {
+                                "videoId": "cherry_vid_03",
+                                "title": { "runs": [{ "text": "Cherry Waves" }] },
+                                "longBylineText": {
+                                  "runs": [
+                                    {
+                                      "text": "Deftones",
+                                      "navigationEndpoint": {
+                                        "browseEndpoint": {
+                                          "browseId": "UCdeftones01",
+                                          "browseEndpointContextSupportedConfigs": {
+                                            "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    { "text": " • " },
+                                    {
+                                      "text": "Saturday Night Wrist",
+                                      "navigationEndpoint": {
+                                        "browseEndpoint": {
+                                          "browseId": "MPREsnw01",
+                                          "browseEndpointContextSupportedConfigs": {
+                                            "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                "lengthText": { "runs": [{ "text": "5:17" }] }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "tabRenderer": {
+                  "title": "Lyrics",
+                  "endpoint": {
+                    "browseEndpoint": { "browseId": "MPLYt_cherry_03" }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "lyricsBrowseResponse": {
+    "contents": {
+      "sectionListRenderer": {
+        "contents": [
+          {
+            "musicDescriptionShelfRenderer": {
+              "description": { "runs": [{ "text": "A sea of waves\nWe hug the same plank" }] },
+              "footer": { "runs": [{ "text": "Source: Musixmatch" }] }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
