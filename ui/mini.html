@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Vitra Mini</title>
+  <link rel="stylesheet" href="features.css" />
+</head>
+<body class="mini" data-tauri-drag-region>
+  <img id="mini-art" alt="" draggable="false" data-tauri-drag-region />
+  <div class="mini-main" data-tauri-drag-region>
+    <div id="mini-title" data-tauri-drag-region>Vitra</div>
+    <div id="mini-artist" data-tauri-drag-region>Belum ada lagu</div>
+    <div class="mini-buttons">
+      <button data-action="prev" type="button" title="Sebelumnya"><v-icon name="skip-back" size="16"></v-icon></button>
+      <button data-action="toggle" id="mini-play" type="button"><v-icon name="play" size="16"></v-icon></button>
+      <button data-action="next" type="button" title="Berikutnya"><v-icon name="skip-forward" size="16"></v-icon></button>
+    </div>
+    <div class="mini-bar"><div id="mini-fill"></div></div>
+  </div>
+  <script src="icons.js"></script>
+  <script src="mini.js"></script>
+</body>
+</html>
