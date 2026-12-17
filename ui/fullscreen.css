@@ -1,0 +1,90 @@
+/* Full-screen Now Playing: two columns, centred. */
+.fs { position: fixed; inset: 0; z-index: 50; background: #070910; overflow: hidden; color: #fff; }
+.fs.idle { cursor: none; }
+
+.fs-bg { position: absolute; inset: -140px; filter: blur(80px) saturate(1.3) brightness(0.6); animation: fs-drift 48s ease-in-out infinite alternate; }
+.fs-bg .thumb-wrap, .fs-bg img, .fs-bg svg { width: 100%; height: 100%; object-fit: cover; }
+.fs-shade { position: absolute; inset: 0; background: rgba(13, 21, 34, 0.55); }
+@keyframes fs-drift {
+  from { transform: translate(-3%, -2%) scale(1.05) rotate(-4deg); }
+  to { transform: translate(3%, 3%) scale(1.22) rotate(6deg); }
+}
+
+.fs-grid { position: relative; height: 100%; max-width: 1400px; margin: 0 auto; padding: 64px; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 56px; align-items: center; }
+
+/* The cover's size follows the screen height; everything under it lines up with it. */
+.fs-left { --cover: min(480px, 100%, calc(100vh - 360px)); display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.fs-left > * { width: var(--cover); }
+.fs-cover { aspect-ratio: 1; border-radius: 16px; overflow: hidden; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45); }
+.fs-cover .thumb-wrap, .fs-cover img { width: 100%; height: 100%; object-fit: cover; }
+/* Video stills carry black bars: zoom past them. */
+.fs-cover img[src*="ytimg"] { transform: scale(1.34); }
+.fs-title { margin: 24px 0 0; font-size: clamp(28px, 3.6vh, 32px); font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-meta { margin-top: 7px; display: flex; gap: 8px; font-size: 16px; line-height: 1.35; color: rgba(255, 255, 255, 0.72); white-space: nowrap; overflow: hidden; }
+.fs-meta button { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.fs-meta button:hover { color: #fff; text-decoration: underline; }
+
+.fs-progress { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.72); }
+.fs-progress input { flex: 1; min-width: 0; }
+.fs-controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-top: 10px; }
+.fs-transport { display: flex; align-items: center; gap: 10px; }
+.fs .icon-ctrl { min-width: 36px; min-height: 36px; background: none; border: 0; cursor: pointer; padding: 0; }
+.fs .fs-play { width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; color: #fff; background: var(--accent, #4C8BF5); box-shadow: 0 10px 28px rgba(76, 139, 245, 0.35); }
+.fs-play v-icon svg { fill: currentColor; }
+.fs-volume { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.fs-volume input { width: 70px; flex: none; }
+
+/* Lyrics: the full content height, one hidden scrollbar. */
+.fs-right { position: relative; height: 80vh; min-height: 0; min-width: 0; }
+.fs-lyrics, .fs-lyrics .lyrics-stage-box { height: 100%; min-height: 0; }
+.fs-lyrics .section-head, .fs-lyrics .lyrics-track-info { display: none; }
+.fs-lyrics .lyrics-stage-box { background: none; border: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fs-lyrics .lyrics-header { position: static; }
+.fs-lyrics .lyrics-scroll { flex: 1; height: auto; min-height: 0; padding: 28vh 8px 45vh; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 14%, #000 82%, transparent); }
+.fs-lyrics .lyrics-scroll::-webkit-scrollbar { display: none; }
+.fs-lyrics .lyric-line { font-size: clamp(22px, 3.2vh, 30px); color: rgba(255, 255, 255, 0.52); }
+.fs-lyrics .lyric-line.active { color: #fff; }
+.fs-lyrics .lyrics-source { border: 0; color: rgba(255, 255, 255, 0.6); }
+.fs-lyrics .empty-state { padding-top: 30vh; }
+.fs-lyrics-menu { position: absolute; top: 0; right: 0; z-index: 4; }
+/* Offset and hand-sync buttons live behind the ⋯ button. */
+.fs-lyrics .lyrics-header .lyrics-offset-bar { display: none; position: absolute; top: 40px; right: 0; z-index: 4; padding: 8px; border-radius: 14px; background: rgba(21, 33, 54, 0.95); border: 1px solid var(--glass-border); }
+.fs-right.menu-open .lyrics-header .lyrics-offset-bar { display: flex; }
+
+.fs-top { position: absolute; top: 18px; right: 22px; z-index: 5; display: flex; gap: 10px; }
+.fs-round { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.2); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.fs-round:hover { color: #fff; background: rgba(255, 255, 255, 0.2); }
+.fs-round.active { color: var(--accent-2, #4C8BF5); }
+
+.fs-queue { position: absolute; top: 72px; bottom: 22px; right: 22px; width: min(340px, 80vw); z-index: 6; padding: 16px; border-radius: 18px; overflow-y: auto; background: rgba(21, 33, 54, 0.92); border: 1px solid var(--glass-border); }
+.fs-queue .queue-label { margin-top: 10px; }
+
+.fs-top, .fs-progress, .fs-controls, .fs-lyrics-menu { transition: opacity 0.45s ease; }
+.fs.idle .fs-top, .fs.idle .fs-progress, .fs.idle .fs-controls, .fs.idle .fs-lyrics-menu { opacity: 0; pointer-events: none; }
+
+/* No lyrics (or switched off): the cover takes the middle, larger. */
+.fs.no-lyrics .fs-grid { grid-template-columns: minmax(0, 1fr); }
+.fs.no-lyrics .fs-left { --cover: min(600px, 100%, calc(100vh - 340px)); }
+.fs.no-lyrics .fs-right { display: none; }
+
+/* Small windows: one column, lyrics underneath. */
+@media (max-width: 1099px), (max-height: 699px) {
+  .fs-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 40px 48px 16px; align-items: stretch; }
+  .fs-left { --cover: min(440px, 100%); }
+  .fs-cover { width: min(220px, 28vh); }
+  .fs-title { margin-top: 12px; font-size: 22px; text-align: center; }
+  .fs-meta { justify-content: center; margin-top: 4px; font-size: 14px; }
+  .fs-progress { margin-top: 8px; }
+  .fs-controls { margin-top: 2px; }
+  .fs .fs-play { width: 46px; height: 46px; }
+  .fs-right { height: auto; }
+  .fs-lyrics .lyrics-scroll { padding-top: 6vh; padding-bottom: 20vh; }
+  .fs-lyrics .lyric-line { font-size: 20px; }
+  .fs.no-lyrics .fs-grid { grid-template-rows: auto; align-content: center; }
+  .fs.no-lyrics .fs-cover { width: min(400px, 48vh); }
+}
+
+@media (max-width: 1099px), (max-height: 699px) {
+  .fs-lyrics .lyric-line { align-self: center; text-align: center; transform-origin: center; }
+  .fs-lyrics .lyrics-source { text-align: center; }
+}
