@@ -41,16 +41,13 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # macOS signing + notarization (optional). When these secrets are
-          # absent the build is unsigned and still succeeds; users then get
-          # a Gatekeeper prompt. See RELEASE-CHECKLIST notes in the repo
-          # history / project docs for how to create them.
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # This build is intentionally unsigned (users get a Gatekeeper
+          # prompt). Do NOT add APPLE_CERTIFICATE / APPLE_SIGNING_IDENTITY /
+          # APPLE_ID etc. env vars until the matching secrets actually
+          # exist: missing secrets arrive as empty strings, and Tauri then
+          # still attempts codesigning with empty certificate data and the
+          # bundling step fails. Add them back only together with real
+          # signing + notarization secrets.
         with:
           tagName: v__VERSION__
           releaseName: "Vitra v__VERSION__"
