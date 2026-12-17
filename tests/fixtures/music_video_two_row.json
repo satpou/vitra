@@ -1,0 +1,36 @@
+{
+  "musicTwoRowItemRenderer": {
+    "title": { "runs": [{ "text": "Rosemary" }] },
+    "subtitle": {
+      "runs": [
+        { "text": "Video" },
+        { "text": " • " },
+        {
+          "text": "Deftones",
+          "navigationEndpoint": {
+            "browseEndpoint": {
+              "browseId": "UCdeftones01",
+              "browseEndpointContextSupportedConfigs": {
+                "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+              }
+            }
+          }
+        },
+        { "text": " • " },
+        { "text": "12M plays" }
+      ]
+    },
+    "thumbnailRenderer": {
+      "croppedSquareThumbnailRenderer": {
+        "thumbnail": {
+          "thumbnails": [
+            { "url": "https://lh3.googleusercontent.com/rosemary_img=w544-h544-l90-rj", "width": 544, "height": 544 }
+          ]
+        }
+      }
+    },
+    "navigationEndpoint": {
+      "watchEndpoint": { "videoId": "rosemary_vid_02", "playlistId": "RDAMVMrosemary" }
+    }
+  }
+}
