@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vitra</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="features.css" />
+  <link rel="stylesheet" href="fullscreen.css" />
+</head>
+<body>
+  <!-- Ambient dark aurora backdrop behind native macOS vibrancy -->
+  <div class="aurora-layer" aria-hidden="true">
+    <div class="noise-overlay"></div>
+  </div>
+
+  <!-- LOGIN SCREEN -->
+  <main id="login-screen" data-tauri-drag-region class="login-screen hidden">
+    <section class="glass-card login-card">
+      <div class="login-brand">
+        <img class="vitra-logo" src="logo.svg" width="64" height="64" alt="" draggable="false" />
+      </div>
+      <h1 class="login-title">Masuk ke Vitra</h1>
+      <p class="login-desc">Hubungkan akun Google kamu untuk menyinkronkan playlist, lagu disukai, dan musik YouTube Music.</p>
+
+      <div id="login-error" class="login-error hidden"></div>
+
+      <div class="login-actions">
+        <button id="btn-google-login" class="btn-vitra-primary" type="button">
+          <svg class="g-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.09 14.97 0 12 0 7.31 0 3.26 2.69 1.29 6.61l3.66 2.84C5.82 6.86 8.66 5 12 5z"/>
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.76 2.91c2.2-2.03 3.66-5.02 3.66-8.73z"/>
+            <path fill="#FBBC05" d="M4.95 14.55A7.01 7.01 0 0 1 4.58 12c0-.89.16-1.75.37-2.55L1.29 6.61A11.96 11.96 0 0 0 0 12c0 1.94.46 3.77 1.29 5.39l3.66-2.84z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.76-2.91c-1.08.72-2.45 1.16-4.17 1.16-3.34 0-6.18-1.86-7.05-4.45l-3.66 2.84C3.26 21.31 7.31 24 12 24z"/>
+          </svg>
+          <span id="login-btn-label">Masuk dengan Google</span>
+        </button>
+        <button id="btn-login-cancel" class="btn-glass-cancel hidden" type="button">Batal</button>
+      </div>
+
+      <button id="btn-offline-link" class="link-offline" type="button">Lanjutkan tanpa login (mode offline)</button>
+    </section>
+  </main>
+
+  <!-- MAIN PLAYER SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- TOP BAR -->
+    <header class="topbar" data-tauri-drag-region>
+      <div class="topbar-left" data-tauri-drag-region>
+        <button id="btn-brand" class="brand-pill" type="button" title="Vitra">
+          <img class="vitra-logo" src="logo.svg" width="30" height="30" alt="" draggable="false" />
+          <span class="brand-name">Vitra</span>
+        </button>
+      </div>
+
+      <div class="topbar-center" data-tauri-drag-region>
+        <button id="btn-home" title="Beranda" aria-label="Beranda" class="circle-glass-btn active" type="button"><v-icon name="house" size="18"></v-icon></button>
+        <div class="search-wrap">
+          <div class="search-pill glass-pill">
+            <v-icon name="search" size="18" class="search-ic"></v-icon>
+            <input id="global-search" type="text" placeholder="Mau putar apa?" autocomplete="off" />
+            <button id="btn-search-clear" title="Bersihkan" aria-label="Bersihkan" class="icon-mini hidden" type="button"><v-icon name="x" size="16"></v-icon></button>
+            <span class="pill-divider"></span>
+            <button id="btn-browse" title="Jelajah" aria-label="Jelajah" class="icon-mini" type="button"><v-icon name="compass" size="18"></v-icon></button>
+          </div>
+          <div id="search-suggestions" class="glass-card search-suggestions hidden"></div>
+        </div>
+      </div>
+
+      <div class="topbar-right" data-tauri-drag-region>
+        <button id="btn-sync-pill" class="glass-chip-cta" type="button">Sinkronisasi</button>
+        <button id="btn-notif" title="Notifikasi" aria-label="Notifikasi" class="circle-glass-btn" type="button"><v-icon name="bell" size="18"></v-icon></button>
+        <div class="avatar-wrap">
+          <button id="btn-avatar" class="avatar-btn" type="button" title="Akun Google">
+            <span id="avatar-initial">V</span>
+            <img id="avatar-img" class="hidden" alt="Avatar" />
+          </button>
+          <div id="account-dropdown" class="glass-card dropdown hidden">
+            <div class="dropdown-header">
+              <strong id="menu-user-name">Pengguna Vitra</strong>
+              <span id="menu-user-mode">Terhubung dengan YouTube Music</span>
+            </div>
+            <button id="btn-profile" class="dropdown-item" type="button">Profil</button>
+            <button id="btn-resync" class="dropdown-item" type="button">Sinkronkan YouTube Music</button>
+            <button id="btn-logout" class="dropdown-item danger" type="button">Keluar</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- THREE-COLUMN WORKSPACE -->
+    <div class="workspace">
+      <!-- LEFT LIBRARY SIDEBAR -->
+      <aside class="glass-panel sidebar-left">
+        <div class="sidebar-head">
+          <div class="sidebar-title-row">
+            <v-icon name="library" size="18"></v-icon>
+            <h2>Library</h2>
+          </div>
+          <div class="sidebar-head-actions">
+            <button id="btn-lib-sync" class="pill-mini" type="button" title="Muat ulang"><v-icon name="plus" size="16"></v-icon><span>Create</span></button>
+          </div>
+        </div>
+
+        <div class="lib-chips">
+          <button class="chip active" data-lib-filter="all" type="button">Semua</button>
+          <button class="chip" data-lib-filter="playlist" type="button">Playlist</button>
+          <button class="chip" data-lib-filter="artist" type="button">Artis</button>
+          <button class="chip" data-lib-filter="album" type="button">Album</button>
+        </div>
+
+        <div class="lib-subrow">
+          <div class="lib-search-box">
+            <v-icon name="search" size="16"></v-icon>
+            <input id="lib-filter-input" type="text" placeholder="Cari di Library..." />
+          </div>
+          <span class="lib-sort">Recents <v-icon name="list" size="16"></v-icon></span>
+        </div>
+
+        <div id="library-list" class="library-list"></div>
+      </aside>
+
+      <!-- CENTER CONTENT STAGE -->
+      <section class="glass-panel main-stage">
+        <div class="stage-filter-bar">
+          <button class="chip active" data-stage-tab="home" type="button">Beranda</button>
+          <button class="chip" data-stage-tab="explore" type="button">Jelajah</button>
+          <button class="chip" data-stage-tab="radio" type="button">Radio</button>
+          <button class="chip" data-stage-tab="library" type="button">Koleksi</button>
+          <button class="chip" data-stage-tab="lyrics" type="button">Lirik</button>
+          <span id="stage-status" class="stage-status"></span>
+        </div>
+
+        <div id="stage-scroll" class="stage-scroll">
+          <!-- Home / Jelajah / Radio / Koleksi / Cari / Lirik rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- RIGHT QUEUE PANEL -->
+      <aside id="queue-panel" class="glass-panel sidebar-right">
+        <div class="queue-head">
+          <h2>Queue</h2>
+          <div class="queue-head-actions">
+            <button id="btn-clear-queue" class="pill-mini" type="button" title="Kosongkan Next up">Bersihkan</button>
+            <button id="btn-close-queue" title="Tutup antrean" aria-label="Tutup antrean" class="icon-mini" type="button"><v-icon name="x" size="16"></v-icon></button>
+          </div>
+        </div>
+
+        <div class="queue-section">
+          <div class="queue-label">Now playing</div>
+          <div id="queue-now" class="queue-now"></div>
+        </div>
+
+        <label class="autoplay-row"><span>Autoplay</span><input id="toggle-autoplay" type="checkbox" checked /></label>
+
+        <div class="queue-section queue-next-wrap">
+          <div id="queue-mine-section" class="hidden">
+            <div class="queue-label">Antrean kamu</div>
+            <div id="queue-mine" class="queue-mine"></div>
+          </div>
+          <div class="queue-label">Selanjutnya dari radio</div>
+          <div id="queue-next" class="queue-next"></div>
+        </div>
+
+        <!-- Compliant YouTube IFrame Embed Surface (shown while playing) -->
+        <div id="yt-embed-box" class="yt-embed-box hidden">
+          <iframe id="yt-embed-frame" title="YouTube Player" allow="autoplay; encrypted-media"></iframe>
+        </div>
+      </aside>
+    </div>
+
+    <!-- BOTTOM PLAYER BAR -->
+    <footer class="glass-panel playerbar">
+      <div class="player-left">
+        <div id="player-cover" class="player-cover"></div>
+        <div class="player-meta">
+          <div id="player-title" class="player-title">Belum ada lagu</div>
+          <div id="player-artist" class="player-artist"></div>
+        </div>
+        <button id="btn-like-current" title="Suka" aria-label="Suka" class="icon-mini" type="button"><v-icon name="heart" size="18"></v-icon></button>
+      </div>
+
+      <div class="player-center">
+        <div class="transport-row">
+          <button id="btn-shuffle" title="Acak" aria-label="Acak" class="icon-ctrl" type="button"><v-icon name="shuffle" size="18"></v-icon></button>
+          <button id="btn-prev" title="Sebelumnya" aria-label="Sebelumnya" class="icon-ctrl" type="button"><v-icon name="skip-back" size="18"></v-icon></button>
+          <button id="btn-play" title="Putar / Jeda" aria-label="Putar / Jeda" class="play-main-btn" type="button"><v-icon name="play" size="20" id="ic-play"></v-icon><v-icon name="pause" size="20" id="ic-pause" class="hidden"></v-icon></button>
+          <button id="btn-next" title="Berikutnya" aria-label="Berikutnya" class="icon-ctrl" type="button"><v-icon name="skip-forward" size="18"></v-icon></button>
+          <button id="btn-repeat" title="Ulangi" aria-label="Ulangi" class="icon-ctrl repeat-btn" type="button"><v-icon name="repeat" size="18" id="ic-repeat"></v-icon></button>
+        </div>
+        <div class="progress-row">
+          <span id="time-cur" class="time-txt">0:00</span>
+          <input id="seek-slider" class="glass-slider" type="range" min="0" max="1000" value="0" />
+          <span id="time-tot" class="time-txt">–:–</span>
+        </div>
+      </div>
+
+      <div class="player-right">
+        <button id="btn-lyrics" title="Lirik" aria-label="Lirik" class="icon-ctrl" type="button"><v-icon name="mic-vocal" size="18"></v-icon></button>
+        <button id="btn-toggle-queue" title="Antrean" aria-label="Antrean" class="icon-ctrl active" type="button"><v-icon name="list-music" size="18"></v-icon></button>
+        <div class="vol-wrap">
+          <button id="btn-mute" title="Bisukan" aria-label="Bisukan" class="icon-ctrl" type="button"><v-icon name="volume-2" size="18"></v-icon></button>
+          <input id="vol-slider" class="glass-slider vol-slider" type="range" min="0" max="100" value="76" />
+        </div>
+        <button id="btn-sleep" title="Timer tidur" aria-label="Timer tidur" class="icon-ctrl" type="button"><v-icon name="moon" size="18"></v-icon></button>
+        <button id="btn-mini" title="Mini player" aria-label="Mini player" class="icon-ctrl" type="button"><v-icon name="picture-in-picture-2" size="18"></v-icon></button>
+        <button id="btn-fullscreen" title="Layar penuh" aria-label="Layar penuh" class="icon-ctrl" type="button"><v-icon name="maximize-2" size="18"></v-icon></button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- FULLSCREEN / NOW PLAYING OVERLAY -->
+  <div id="now-overlay" class="fs hidden">
+    <div id="overlay-bg" class="fs-bg" aria-hidden="true"></div>
+    <div class="fs-shade" aria-hidden="true"></div>
+    <div class="fs-grid" data-tauri-drag-region>
+      <div class="fs-left">
+        <div id="overlay-art" class="fs-cover"></div>
+        <h2 id="overlay-title" class="fs-title"></h2>
+        <div class="fs-meta"><button id="overlay-artist" type="button" title="Buka artis"></button><span id="overlay-dot">•</span><button id="overlay-album" type="button" title="Buka album"></button></div>
+        <div class="fs-progress"><span id="overlay-time">0:00</span><input id="overlay-seek" class="glass-slider" type="range" min="0" max="1000" value="0" /><span id="overlay-length">–:–</span></div>
+        <div class="fs-controls">
+          <div><button id="overlay-like" class="icon-ctrl" type="button" title="Suka" aria-label="Suka"><v-icon name="heart" size="18"></v-icon></button></div>
+          <div class="fs-transport"><button id="overlay-shuffle" class="icon-ctrl" type="button" title="Acak" aria-label="Acak"><v-icon name="shuffle" size="18"></v-icon></button><button id="overlay-prev" class="icon-ctrl" type="button" title="Sebelumnya" aria-label="Sebelumnya"><v-icon name="skip-back" size="20"></v-icon></button><button id="overlay-play" class="fs-play" type="button" title="Putar / Jeda" aria-label="Putar / Jeda"><v-icon name="play" size="22"></v-icon></button><button id="overlay-next" class="icon-ctrl" type="button" title="Berikutnya" aria-label="Berikutnya"><v-icon name="skip-forward" size="20"></v-icon></button><button id="overlay-repeat" class="icon-ctrl" type="button" title="Ulangi" aria-label="Ulangi"><v-icon name="repeat" size="18"></v-icon></button></div>
+          <div class="fs-volume"><button id="overlay-mute" class="icon-ctrl" type="button" title="Bisukan" aria-label="Bisukan"><v-icon name="volume-2" size="18"></v-icon></button><input id="overlay-volume" class="glass-slider" type="range" min="0" max="100" value="76" /></div>
+        </div>
+      </div>
+      <div id="overlay-right" class="fs-right">
+        <button id="overlay-lyrics-menu" class="icon-ctrl fs-lyrics-menu" type="button" title="Pengaturan lirik" aria-label="Pengaturan lirik"><v-icon name="ellipsis" size="18"></v-icon></button>
+        <div id="overlay-lyrics" class="fs-lyrics"></div>
+      </div>
+    </div>
+    <div class="fs-top">
+      <button id="overlay-lyrics-toggle" class="fs-round" type="button" title="Lirik" aria-label="Lirik"><v-icon name="mic-vocal" size="18"></v-icon></button>
+      <button id="overlay-queue-toggle" class="fs-round" type="button" title="Antrean" aria-label="Antrean"><v-icon name="list-music" size="18"></v-icon></button>
+      <button id="btn-close-overlay" class="fs-round" type="button" title="Keluar fullscreen" aria-label="Keluar fullscreen"><v-icon name="minimize-2" size="18"></v-icon></button>
+    </div>
+    <aside id="overlay-queue" class="fs-queue hidden"><div id="overlay-queue-list"></div></aside>
+  </div>
+
+  <script src="icons.js"></script>
+  <script src="demo.js"></script>
+  <script src="app.js"></script>
+  <script src="features.js"></script>
+  <script src="pages.js"></script>
+  <script src="fullscreen.js"></script>
+  <script src="boot.js"></script>
+</body>
+</html>
