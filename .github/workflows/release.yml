@@ -1,0 +1,69 @@
+name: Release
+
+# Push a version tag (v0.2.0) or run manually. Vitra is macOS-only for
+# now: builds .dmg installers for Apple Silicon and Intel Macs and uploads
+# them to a DRAFT GitHub Release for review before publishing.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target aarch64-apple-darwin
+            rust-targets: aarch64-apple-darwin
+          - platform: macos-latest
+            args: --target x86_64-apple-darwin
+            rust-targets: x86_64-apple-darwin
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+
+      # The frontend in ui/ is static: no Node.js install or build step.
+      - name: Build and upload to draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # macOS signing + notarization (optional). When these secrets are
+          # absent the build is unsigned and still succeeds; users then get
+          # a Gatekeeper prompt. See RELEASE-CHECKLIST notes in the repo
+          # history / project docs for how to create them.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Vitra v__VERSION__"
+          releaseBody: |
+            Vitra is currently macOS-only. Download the .dmg for your
+            Mac below: aarch64 for Apple Silicon, x64 for Intel.
+
+            This build may be unsigned: open
+            System Settings → Privacy & Security → Open Anyway if
+            Gatekeeper refuses it.
+
+            See README.md and PRIVACY.md in the repo for notes and
+            privacy details.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
