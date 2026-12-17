@@ -1,12 +1,12 @@
 # Vitra
 
-Vitra is a desktop music player for YouTube Music, built with
+Vitra is a desktop music player based on YouTube Music, built with
 [Rust](https://www.rust-lang.org/) and [Tauri v2](https://tauri.app/).
 **Vitra is currently macOS-only** (Apple Silicon and Intel); there are no
 Windows or Linux builds yet. It has a dark glass (glassmorphism) interface
 with blue accents, an Indonesian-language UI, and a simple focus: listen to
 your YouTube Music collection from a lightweight desktop app. Highlights
-include a Spotify-style profile page, synced lyrics, autoplay radio, and a
+include a full profile page, synced lyrics, autoplay radio, and a
 confirmation-first logout. See the notes below before use.
 
 ![Music player mockup: lyrics screen, now playing, and artist page](docs/assets/mockup.png)
@@ -17,7 +17,7 @@ confirmation-first logout. See the notes below before use.
   signing in (offline mode).
 - Home, Explore (new releases, charts, moods & genres), search, and your
   collection: liked songs, playlists, followed artists, and history.
-- A full Spotify-style profile page: photo, name, handle, collection
+- A full profile page: photo, name, handle, collection
   stats, top artists and tracks, public playlists, recently played, and
   local profile editing (display name and bio).
 - Log out with a confirmation dialog, from the avatar menu, the profile
