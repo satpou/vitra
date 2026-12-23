@@ -218,24 +218,38 @@ async fn queue_fill(
 ) -> VitraResult<Vec<queue::Pick>> {
     use queue::Source;
     let session = state.auth.require_session().await?;
-    let library = state.ytm.read_library_cache(u64::MAX).await;
-    let mut personal = Vec::new();
-    let mut followed = std::collections::HashSet::new();
-    if let Some(lib) = library {
-        followed = lib.artists.iter().map(|a| queue::artist_key(&a.name)).collect();
-        // One of the listener's playlists, a different one as the hours pass.
-        if !lib.playlists.is_empty() {
-            let pick = queue::engine::now_secs() as usize / 3600 % lib.playlists.len();
-            if let Ok(page) = state.ytm.browse_detail(&state.auth, &lib.playlists[pick].browse_id).await {
-                personal.push((Source::Playlist, page.tracks));
+    loop {
+        // The personal songs (and the playlist fetch behind them) are only
+        // mixed in when a new radio starts; building them on every fill
+        // wasted a request. The lock is not held while building, so the
+        // need is checked again before filling.
+        let needed = state.queue.lock().await.needs_personal(&seed);
+        let mut personal = Vec::new();
+        let mut followed = None;
+        if needed {
+            let mut followed_artists = std::collections::HashSet::new();
+            if let Some(lib) = state.ytm.read_library_cache(u64::MAX).await {
+                followed_artists = lib.artists.iter().map(|a| queue::artist_key(&a.name)).collect();
+                // One of the listener's playlists, a different one as the hours pass.
+                if !lib.playlists.is_empty() {
+                    let pick = queue::engine::now_secs() as usize / 3600 % lib.playlists.len();
+                    if let Ok(page) = state.ytm.browse_detail(&state.auth, &lib.playlists[pick].browse_id).await {
+                        personal.push((Source::Playlist, page.tracks));
+                    }
+                }
+                personal.push((Source::Liked, lib.liked));
             }
+            followed = Some(followed_artists);
         }
-        personal.push((Source::Liked, lib.liked));
+        let mut engine = state.queue.lock().await;
+        if !needed && engine.needs_personal(&seed) {
+            // Another fill started a different radio while this one waited.
+            continue;
+        }
+        return engine
+            .fill(&state.ytm, Some(&session), &seed, &current, &before, personal, followed.as_ref(), count)
+            .await;
     }
-    let mut engine = state.queue.lock().await;
-    engine
-        .fill(&state.ytm, Some(&session), &seed, &current, &before, personal, &followed, count)
-        .await
 }
 
 /// What the listener did with a song: "start", "finished", "like" or "skip".
@@ -457,6 +471,7 @@ fn start_embed_server() -> u16 {
                   if(ev.data.cmd==='pause')pl.pauseVideo();\
                   if(ev.data.cmd==='seek')pl.seekTo(ev.data.sec,true);\
                   if(ev.data.cmd==='vol')pl.setVolume(ev.data.val);\
+                  if(ev.data.cmd==='rate')pl.setPlaybackRate(ev.data.val);\
                   if(ev.data.cmd==='cue')pl.cueVideoById(ev.data.vid,ev.data.start||0);\
                   if(ev.data.cmd==='load')pl.loadVideoById(ev.data.vid,ev.data.start||0);\
                 }});\
@@ -521,10 +536,13 @@ fn main() {
             let uri_str = request.uri().to_string();
             tauri::async_runtime::spawn(async move {
                 let (status, mime, bytes) = cache.respond(&uri_str).await;
+                // Only a real image may be cached by the WebView; a 404 must be
+                // retried next time, not remembered for a day.
+                let cache_control = if status == 200 { "public, max-age=86400" } else { "no-store" };
                 let resp = tauri::http::Response::builder()
                     .status(status)
                     .header("Content-Type", mime)
-                    .header("Cache-Control", "public, max-age=86400")
+                    .header("Cache-Control", cache_control)
                     .body(bytes)
                     .unwrap_or_default();
                 responder.respond(resp);
