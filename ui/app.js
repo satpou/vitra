@@ -60,6 +60,14 @@ const state = {
   userScrollUntil: 0,
   timeAt: 0, // when progressSec was last reported
   suggestTimer: null,
+  accountEpoch: 0, // bumped on sign in/out; answers from before are dropped
+  searchRequest: 0,
+  detailRequest: 0,
+  suggestRequest: 0,
+  syncing: false,
+  syncEpoch: -1,
+  syncAgain: false,
+  scrubbing: false, // dragging a seek slider: player time must not fight it
 };
 
 const $ = (id) => document.getElementById(id);
@@ -212,6 +220,10 @@ function showLoginScreen() {
 function showAppShell() {
   $("login-screen").classList.add("hidden");
   $("app-shell").classList.remove("hidden");
+  document.querySelectorAll("[data-stage-tab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.stageTab === state.stageMode);
+  });
+  $("btn-lyrics").classList.toggle("active", state.stageMode === "lyrics");
   renderAll();
 }
 
@@ -313,8 +325,39 @@ function applyData(home, lib) {
 async function openSignedIn() {
   state.loggedIn = true;
   state.offline = false;
+  state.demo = false;
+  state.accountEpoch += 1;
+  state.searchRequest += 1;
+  state.detailRequest += 1;
+  state.suggestRequest += 1;
+  clearTimeout(state.suggestTimer);
+  // Nothing from a previous account (or offline browsing) may show through.
+  state.account = null;
   state.homeSections = [];
+  state.playlists = [];
+  state.liked = [];
+  state.likedIds = new Set();
+  state.artists = [];
+  state.history = [];
   state.queue = [];
+  state.manual = [];
+  state.seed = null;
+  state.radioSeed = null;
+  state.currentIndex = 0;
+  state.progressSec = 0;
+  state.playerDuration = 0;
+  state.playing = false;
+  state.detailPage = null;
+  state.searchQuery = "";
+  state.searchResults = { songs: [], albums: [], artists: [], playlists: [] };
+  state.lyrics = null;
+  state.lyricsLoading = false;
+  state.lyricsRequest += 1;
+  state.activeLyricIdx = -1;
+  state.tap = null;
+  state.stageMode = "home";
+  exploreData = null;
+  clearAbLoop();
   state.dataSignature = "";
   const cached = await invoke("ytm_cached").catch(() => null);
   showAppShell();
@@ -326,20 +369,37 @@ async function openSignedIn() {
 
 async function syncYouTubeMusic(force = false) {
   if (!invoke || !state.loggedIn) return;
+  if (state.syncing) {
+    // One sync at a time; a sign-in during an old sync queues its own.
+    if (state.syncEpoch !== state.accountEpoch) state.syncAgain = true;
+    return;
+  }
+  state.syncing = true;
+  const epoch = state.accountEpoch;
+  state.syncEpoch = epoch;
   const t0 = performance.now();
   setStatus("Menyinkronkan YouTube Music...");
   $("btn-sync-pill").classList.add("syncing");
-  // Home and Library draw as each one arrives.
-  const load = (command, apply) =>
-    invoke(command, { force }).then((res) => { if (state.loggedIn) apply(res); });
-  const results = await Promise.allSettled([
-    load("ytm_home", (home) => applyData(home, null)),
-    load("ytm_library", (lib) => applyData(null, lib)),
-  ]);
-  $("btn-sync-pill").classList.remove("syncing");
-  const failed = results.find((r) => r.status === "rejected");
-  setStatus(failed ? String(failed.reason) : "Tersinkron dengan YouTube Music · baru saja");
-  invoke("js_log", { message: `sync took ${Math.round(performance.now() - t0)} ms` });
+  try {
+    // Home and Library draw as each one arrives.
+    const load = (command, apply) =>
+      invoke(command, { force }).then((res) => { if (state.loggedIn && epoch === state.accountEpoch) apply(res); });
+    const results = await Promise.allSettled([
+      load("ytm_home", (home) => applyData(home, null)),
+      load("ytm_library", (lib) => applyData(null, lib)),
+    ]);
+    if (epoch !== state.accountEpoch) return;
+    const failed = results.find((r) => r.status === "rejected");
+    setStatus(failed ? String(failed.reason) : "Tersinkron dengan YouTube Music · baru saja");
+    invoke("js_log", { message: `sync took ${Math.round(performance.now() - t0)} ms` });
+  } finally {
+    state.syncing = false;
+    $("btn-sync-pill").classList.remove("syncing");
+    if (state.syncAgain) {
+      state.syncAgain = false;
+      if (state.loggedIn) syncYouTubeMusic(true);
+    }
+  }
 }
 
 function dedupSongs(list) {
@@ -404,9 +464,10 @@ function renderProfile() {
 // profile falls back to a generic name and the initial avatar.
 async function fetchAccount() {
   if (!invoke || !state.loggedIn) return;
+  const epoch = state.accountEpoch;
   try {
     const account = await invoke("ytm_account");
-    if (!state.loggedIn) return; // signed out while it loaded
+    if (!state.loggedIn || epoch !== state.accountEpoch) return; // signed out while it loaded
     if (account?.name || account?.avatar) state.account = account;
     renderProfile();
     if (state.stageMode === "profile") renderStage();
@@ -658,8 +719,9 @@ function renderLibraryStage(host) {
 
 async function loadLyricsForCurrent() {
   const cur = currentTrack();
-  if (!invoke || !cur) {
+  if (!invoke || !cur?.id || cur.demo) {
     state.lyrics = { found: false, synced: false, lines: [], plainLines: [], source: "", offsetMs: 0 };
+    state.lyricsLoading = false;
     refreshLyrics();
     return;
   }
@@ -709,7 +771,16 @@ function syllables(line) {
 }
 
 // Guessed timing for plain lyrics: lines share the song by syllables; blank lines are a short pause.
+// Cached by the lyrics array itself plus the length: this runs on every player tick.
+let estimateCache = { plain: null, durationSec: 0, lines: [] };
 function estimateLines(plain, durationSec) {
+  if (estimateCache.plain === plain && estimateCache.durationSec === durationSec) return estimateCache.lines;
+  const lines = guessLines(plain, durationSec);
+  estimateCache = { plain, durationSec, lines };
+  return lines;
+}
+
+function guessLines(plain, durationSec) {
   if (!durationSec || !plain.some((t) => t.trim())) return [];
   const counts = plain.map((t) => (t.trim() ? Math.max(1, syllables(t)) : 0));
   const sung = counts.filter(Boolean);
@@ -759,8 +830,12 @@ function updateActiveLyricHighlight() {
   if (!lyricsVisible() || state.tap) return;
   const idx = computeActiveLyricIdx();
   if (idx !== state.activeLyricIdx) {
+    // Only the line that stops and the line that starts change class.
+    const host = overlayOpen() ? $("overlay-lyrics") : $("stage-scroll");
+    const lines = host?.querySelectorAll("#lyrics-scroll .lyric-line");
+    lines?.[state.activeLyricIdx]?.classList.remove("active");
+    lines?.[idx]?.classList.add("active");
     state.activeLyricIdx = idx;
-    document.querySelectorAll("#lyrics-scroll .lyric-line").forEach((el, i) => el.classList.toggle("active", i === idx));
     scrollToActiveLine();
   } else if (state.userScrollUntil && performance.now() >= state.userScrollUntil) {
     state.userScrollUntil = 0;
@@ -1003,6 +1078,7 @@ function renderTrackListInto(container, tracks, emptyText, options = {}) {
 }
 
 function addToQueue(track) {
+  if (!track?.id) return;
   if (state.manual.some((s) => s.id === track.id)) {
     setStatus(`Sudah ada di antrean: ${track.title}`);
     return;
@@ -1083,6 +1159,41 @@ function duration() {
   return state.playerDuration || currentTrack()?.durationSec || 0;
 }
 
+// Dragging a seek slider: the bar follows the finger, seeks go out throttled
+// and once more on release, and player time updates wait until then.
+let seekPostAt = 0;
+function scrubTo(fraction, final = false) {
+  const dur = duration();
+  if (!dur) {
+    state.scrubbing = false;
+    return;
+  }
+  state.scrubbing = true;
+  state.progressSec = Math.max(0, Math.min(fraction * dur, dur));
+  const now = performance.now();
+  if (final || now - seekPostAt >= 250) {
+    seekPostAt = now;
+    postYtCmd({ cmd: "seek", sec: state.progressSec });
+  }
+  if (final) {
+    state.scrubbing = false;
+    renderPlayer();
+    updateActiveLyricHighlight();
+  } else {
+    $("time-cur").textContent = fmtTime(state.progressSec);
+    $("overlay-time").textContent = fmtTime(state.progressSec);
+  }
+}
+
+function wireScrub(el) {
+  const at = (e) => Number(e.target.value) / 1000;
+  el.addEventListener("pointerdown", () => { state.scrubbing = true; });
+  el.addEventListener("input", (e) => scrubTo(at(e)));
+  el.addEventListener("change", (e) => scrubTo(at(e), true));
+  el.addEventListener("pointercancel", (e) => scrubTo(at(e), true));
+  el.addEventListener("blur", (e) => { if (state.scrubbing) scrubTo(at(e), true); });
+}
+
 function renderPlayer() {
   const cur = currentTrack();
   if (!cur) return;
@@ -1134,7 +1245,7 @@ function postYtCmd(msg) {
 
 function mountPlayer() {
   const cur = currentTrack();
-  if (state.embedLoaded || !state.embedPort || !cur?.id || (cur.demo && !state.playing)) return;
+  if (state.embedLoaded || !state.embedPort || !cur?.id || cur.demo) return;
   $("yt-embed-box").classList.remove("hidden");
   $("yt-embed-frame").src = `http://localhost:${state.embedPort}/embed?v=${encodeURIComponent(cur.id)}&t=${state.token}`;
   state.embedLoaded = true;
@@ -1169,6 +1280,8 @@ function feedback(song, event) {
 
 async function startCurrent() {
   const token = ++state.token;
+  clearAbLoop(); // a new song starts without an A–B loop
+  state.scrubbing = false;
   state.progressSec = 0;
   state.playerDuration = 0;
   state.playing = true;
@@ -1189,11 +1302,12 @@ async function startCurrent() {
       renderPlayer();
     }
   }
-  if (state.embedPort > 0 && cur?.id) {
+  if (state.embedPort > 0 && cur?.id && !cur.demo) {
     // Before the player is ready these are dropped; "yt-ready" sends them again.
     mountPlayer();
     postYtCmd({ cmd: "load", vid: cur.id, token });
     postYtCmd({ cmd: "vol", val: state.muted ? 0 : state.volume });
+    applyRate();
   }
   // Lyrics are matched by length, so they are asked for once the player knows it.
   state.tap = null;
@@ -1201,7 +1315,7 @@ async function startCurrent() {
   state.lyricsRequest += 1;
   state.lyricsLoading = true;
   refreshLyrics();
-  if (!state.embedPort) loadLyricsForCurrent();
+  if (!state.embedPort || !cur?.id || cur.demo) loadLyricsForCurrent();
   refillRadio();
 }
 
@@ -1238,16 +1352,22 @@ async function refillRadio() {
 }
 
 function togglePlay() {
-  if (!currentTrack().id) return;
+  const cur = currentTrack();
+  if (!cur.id) return;
   state.playing = !state.playing;
+  if (cur.demo) {
+    renderPlayer(); // contoh: bar bergerak sendiri, embed tidak dimuat
+    return;
+  }
   if (state.playing && !state.embedLoaded && state.embedPort > 0) {
     playFromList(state.queue, state.currentIndex, true);
     return;
   }
   if (state.playing && state.countedToken !== state.token) {
     // Only prepared so far (restored or cued): the player ignores "play" then, so load from here.
-    postYtCmd({ cmd: "load", vid: currentTrack().id, token: state.token, start: state.progressSec });
+    postYtCmd({ cmd: "load", vid: cur.id, token: state.token, start: state.progressSec });
     postYtCmd({ cmd: "vol", val: state.muted ? 0 : state.volume });
+    applyRate();
   } else {
     postYtCmd({ cmd: state.playing ? "play" : "pause" });
   }
@@ -1255,6 +1375,7 @@ function togglePlay() {
 }
 
 function nextTrack(reason = "user") {
+  if (!state.manual.length && !currentTrack().id) return;
   if (state.manual.length) {
     const i = state.shuffle ? Math.floor(Math.random() * state.manual.length) : 0;
     const [mine] = state.manual.splice(i, 1);
@@ -1298,6 +1419,7 @@ window.addEventListener("message", (ev) => {
       postYtCmd({ cmd: state.playing ? "load" : "cue", vid: cur.id, token: state.token, start: state.progressSec });
     }
     else if (state.playing) postYtCmd({ cmd: "play", token: state.token });
+    applyRate();
     return;
   }
   // Late news about an earlier song is ignored.
@@ -1310,12 +1432,14 @@ window.addEventListener("message", (ev) => {
     }
   }
   if (msg.type === "yt-time") {
-    if (msg.state === 1) {
+    if (msg.state === 1 && !state.scrubbing) {
       state.progressSec = msg.timeSec;
       state.timeAt = performance.now();
-      renderPlayer();
-      updateActiveLyricHighlight();
-      maybeScrobble();
+      if (!checkAbLoop()) {
+        renderPlayer();
+        updateActiveLyricHighlight();
+        maybeScrobble();
+      }
     }
     return;
   }
@@ -1363,10 +1487,11 @@ window.addEventListener("message", (ev) => {
   }
 });
 
-// Offline preview only (no player): move the bar. It never changes songs.
+// Offline and demo preview only (no player): move the bar. It never changes songs.
 setInterval(() => {
-  if (!state.playing || state.embedPort > 0) return;
-  state.progressSec = Math.min(state.progressSec + 0.5, duration() || Infinity);
+  if (!state.playing || state.scrubbing || (state.embedPort > 0 && !currentTrack().demo)) return;
+  state.progressSec = Math.min(state.progressSec + 0.5 * (settings.playbackRate || 1), duration() || Infinity);
+  if (checkAbLoop()) return;
   renderPlayer();
   updateActiveLyricHighlight();
 }, 500);
@@ -1392,9 +1517,9 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest(".avatar-wrap")) $("account-dropdown").classList.add("hidden");
 });
 
-// Spotify-style sign out: confirm, stop playback, drop the Google session
-// from this computer, and land on the welcome/login screen. Local profile
-// edits and settings stay, so signing back in restores them.
+// Sign out: confirm, stop playback, drop the Google session from this
+// computer, and land on the welcome/login screen. Local profile edits and
+// settings stay, so signing back in restores them.
 async function logout() {
   $("account-dropdown").classList.add("hidden");
   const sure = await confirmBox(
@@ -1406,9 +1531,21 @@ async function logout() {
     try { await invoke("auth_logout"); } catch {}
   }
   postYtCmd({ cmd: "pause" });
+  closeMenu();
+  if (overlayOpen()) await closeOverlay();
+  // Answers still in flight belong to the old account; drop them.
+  state.accountEpoch += 1;
+  state.searchRequest += 1;
+  state.detailRequest += 1;
+  state.suggestRequest += 1;
+  clearTimeout(state.suggestTimer);
+  state.token += 1;
+  resetSleepTimer();
+  clearAbLoop();
   state.playing = false;
   state.loggedIn = false;
   state.offline = false;
+  state.demo = false;
   state.account = null;
   state.sessionReady = false;
   state.restored = false;
@@ -1418,10 +1555,30 @@ async function logout() {
   state.radioSeed = null;
   state.currentIndex = 0;
   state.progressSec = 0;
+  state.playerDuration = 0;
+  state.scrubbing = false;
+  state.shuffle = false;
+  state.repeat = 0;
+  state.failedInRow = 0;
+  state.artKey = "";
+  state.scrobbled = false;
+  state.startedAt = 0;
   state.detailPage = null;
   state.stageMode = "home";
+  state.searchQuery = "";
+  state.searchFilter = "all";
+  state.searchResults = { songs: [], albums: [], artists: [], playlists: [] };
+  state.libQuery = "";
+  state.lyrics = null;
+  state.lyricsLoading = false;
+  state.lyricsRequest += 1;
+  state.lyricsToken = -1;
+  state.activeLyricIdx = -1;
+  state.tap = null;
+  state.userScrollUntil = 0;
   searchHistory = [];
   localHistory = [];
+  exploreData = null;
   state.homeSections = [];
   state.playlists = [];
   state.liked = [];
@@ -1429,6 +1586,18 @@ async function logout() {
   state.artists = [];
   state.history = [];
   state.dataSignature = "";
+  $("global-search").value = "";
+  $("btn-search-clear").classList.add("hidden");
+  $("search-suggestions").innerHTML = "";
+  $("search-suggestions").classList.add("hidden");
+  $("lib-filter-input").value = "";
+  await Promise.all([
+    saveStore("search_history", []),
+    saveStore("local_history", []),
+    saveStore("session", null),
+  ]);
+  renderAll();
+  publishNowPlaying(true); // cleared Now Playing, throttle or not
   $("login-error").classList.add("hidden");
   showLoginScreen();
 }
@@ -1438,6 +1607,8 @@ $("global-search").addEventListener("input", (e) => {
   const val = e.target.value;
   $("btn-search-clear").classList.toggle("hidden", !val);
   clearTimeout(state.suggestTimer);
+  const request = ++state.suggestRequest;
+  const epoch = state.accountEpoch;
   if (!val.trim() || !invoke || !state.loggedIn) {
     $("search-suggestions").classList.add("hidden");
     return;
@@ -1445,6 +1616,8 @@ $("global-search").addEventListener("input", (e) => {
   state.suggestTimer = setTimeout(async () => {
     try {
       const list = await invoke("ytm_suggestions", { input: val });
+      // A newer keystroke, or a different account, wins.
+      if (request !== state.suggestRequest || epoch !== state.accountEpoch || $("global-search").value !== val) return;
       const box = $("search-suggestions");
       if (!list?.length) {
         box.classList.add("hidden");
@@ -1470,6 +1643,8 @@ $("global-search").addEventListener("keydown", (e) => {
   if (e.key === "Enter") runSearch(e.target.value);
 });
 $("btn-search-clear").addEventListener("click", () => {
+  state.suggestRequest += 1;
+  clearTimeout(state.suggestTimer);
   $("global-search").value = "";
   $("btn-search-clear").classList.add("hidden");
   $("search-suggestions").classList.add("hidden");
@@ -1513,12 +1688,7 @@ $("toggle-autoplay").addEventListener("change", (e) => {
 $("btn-prev").addEventListener("click", prevTrack);
 $("btn-shuffle").addEventListener("click", () => { state.shuffle = !state.shuffle; renderPlayer(); });
 $("btn-repeat").addEventListener("click", () => { state.repeat = (state.repeat + 1) % 3; renderPlayer(); });
-$("seek-slider").addEventListener("input", (e) => {
-  const dur = duration();
-  state.progressSec = (Number(e.target.value) / 1000) * dur;
-  postYtCmd({ cmd: "seek", sec: state.progressSec });
-  renderPlayer();
-});
+wireScrub($("seek-slider"));
 
 $("vol-slider").addEventListener("input", (e) => setVolume(Number(e.target.value)));
 $("btn-mute").addEventListener("click", () => toggleMute());
