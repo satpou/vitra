@@ -273,7 +273,7 @@ fn extract_youtube_cookies(win: &tauri::WebviewWindow) -> Option<WebViewSession>
     if let Ok(all) = win.cookies() {
         for c in all {
             let dom = c.domain().unwrap_or("").trim_start_matches('.');
-            if dom.ends_with("youtube.com") {
+            if dom == "youtube.com" || dom.ends_with(".youtube.com") {
                 map.entry(c.name().to_string())
                     .or_insert_with(|| c.value().to_string());
             }
