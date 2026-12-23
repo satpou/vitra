@@ -95,7 +95,7 @@ impl LrcLibProvider {
             .http
             .get(format!("{LRCLIB_BASE}/get"))
             .query(&params)
-            .header("User-Agent", "Vitra/0.2.0")
+            .header("User-Agent", "Vitra/0.3.0")
             .timeout(Duration::from_secs(12))
             .send()
             .await
@@ -112,7 +112,7 @@ impl LrcLibProvider {
             .http
             .get(format!("{LRCLIB_BASE}/search"))
             .query(&[("q", q_text)])
-            .header("User-Agent", "Vitra/0.2.0")
+            .header("User-Agent", "Vitra/0.3.0")
             .timeout(Duration::from_secs(12))
             .send()
             .await
@@ -455,7 +455,7 @@ pub fn to_lrc(lines: &[LyricLine]) -> String {
     lines
         .iter()
         .map(|l| {
-            let cs = (l.time_ms + 5) / 10;
+            let cs = l.time_ms.saturating_add(5) / 10;
             format!("[{:02}:{:02}.{:02}]{}\n", cs / 6000, cs / 100 % 60, cs % 100, l.text.replace('\n', " "))
         })
         .collect()
@@ -485,7 +485,7 @@ pub async fn publish_lrclib(
     let fail = |m: &str| VitraError::InnerTube(format!("LRCLIB: {m}"));
     let challenge: Value = http
         .post(format!("{LRCLIB_BASE}/request-challenge"))
-        .header("User-Agent", "Vitra/0.2.0")
+        .header("User-Agent", "Vitra/0.3.0")
         .send()
         .await?
         .json()
@@ -501,7 +501,7 @@ pub async fn publish_lrclib(
     let plain: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
     let resp = http
         .post(format!("{LRCLIB_BASE}/publish"))
-        .header("User-Agent", "Vitra/0.2.0")
+        .header("User-Agent", "Vitra/0.3.0")
         .header("X-Publish-Token", format!("{prefix}:{nonce}"))
         .json(&serde_json::json!({
             "trackName": title,
@@ -577,7 +577,7 @@ fn parse_lrc_timestamp_ms(s: &str) -> Option<u64> {
     let (m_str, sec_str) = s.trim().split_once(':')?;
     let mins: u64 = m_str.trim().parse().ok()?;
     let secs: f64 = sec_str.trim().parse().ok()?;
-    Some((mins * 60_000) + (secs * 1000.0).round() as u64)
+    Some(mins.saturating_mul(60_000).saturating_add((secs * 1000.0).round() as u64))
 }
 
 pub fn clean_youtube_metadata(raw_title: &str, raw_artist: &str, channel_title: &str) -> CleanedQuery {
