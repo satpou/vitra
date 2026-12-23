@@ -16,6 +16,9 @@ pub struct Engine {
     /// Song the radio started from.
     seed: String,
     pool: Vec<Candidate>,
+    /// Artists the listener follows, as last handed in with the personal
+    /// songs; later fills of the same radio reuse it for new candidates.
+    followed: HashSet<String>,
     continuation: Option<String>,
     /// Radio of the song playing now: (song id, ids in it).
     near: (String, HashSet<String>),
@@ -67,8 +70,15 @@ impl Engine {
         }
     }
 
+    /// Whether `fill` will mix in the listener's personal songs for this
+    /// seed, so the caller only builds them (a playlist fetch) when used.
+    pub fn needs_personal(&self, seed: &str) -> bool {
+        self.seed != seed || self.pool.is_empty()
+    }
+
     /// Next songs for the queue. `before` is what was played and queued, oldest first.
     /// A new `seed` starts a new radio with the listener's `personal` songs mixed in.
+    /// `followed` is handed in with the personal songs; `None` reuses the last set.
     #[allow(clippy::too_many_arguments)]
     pub async fn fill(
         &mut self,
@@ -78,10 +88,14 @@ impl Engine {
         current: &str,
         before: &[Song],
         personal: Vec<(Source, Vec<Song>)>,
-        followed: &HashSet<String>,
+        followed: Option<&HashSet<String>>,
         count: usize,
     ) -> VitraResult<Vec<Pick>> {
-        if self.seed != seed || self.pool.is_empty() {
+        if let Some(followed) = followed {
+            self.followed.clone_from(followed);
+        }
+        let followed = self.followed.clone();
+        if self.needs_personal(seed) {
             let saved = self.continuation.take().filter(|_| self.seed == seed && self.pool.is_empty());
             let page = match saved {
                 Some(token) => ytm.radio(session, seed, Some(&token)).await.ok().filter(|p| !p.0.is_empty()),
@@ -95,15 +109,15 @@ impl Engine {
             self.pool.clear();
             self.near = Default::default();
             self.continuation = continuation;
-            self.add(songs, Source::Radio, followed);
+            self.add(songs, Source::Radio, &followed);
             for (source, list) in personal {
-                self.add(list, source, followed);
+                self.add(list, source, &followed);
             }
         }
         if current != seed && self.near.0 != current {
             if let Ok((songs, _)) = ytm.radio(session, current, None).await {
                 self.near = (current.to_string(), songs.iter().map(|s| s.id.clone()).collect());
-                self.add(songs, Source::Radio, followed);
+                self.add(songs, Source::Radio, &followed);
             }
         }
         for c in &mut self.pool {
@@ -118,7 +132,7 @@ impl Engine {
             let Some(token) = self.continuation.take() else { break };
             let (songs, continuation) = ytm.radio(session, seed, Some(&token)).await?;
             self.continuation = continuation;
-            self.add(songs, Source::Radio, followed);
+            self.add(songs, Source::Radio, &followed);
             picks = build(&self.pool, before, &self.stats, now_secs(), count);
         }
         let position = Position { seed: self.seed.clone(), continuation: self.continuation.clone() };
@@ -146,7 +160,7 @@ mod tests {
         let mut engine = Engine::load(dir);
         let before = vec![seed.clone()];
         let picks = engine
-            .fill(&ytm, None, &seed.id, &seed.id, &before, Vec::new(), &HashSet::new(), 20)
+            .fill(&ytm, None, &seed.id, &seed.id, &before, Vec::new(), None, 20)
             .await
             .unwrap();
         let mut artists = vec![artist_key(&seed.artist)];
