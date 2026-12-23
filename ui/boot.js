@@ -19,6 +19,15 @@ const EN = {
   "Tema aksen": "Accent", Bahasa: "Language", "Saat aplikasi dibuka": "When the app opens", "Kualitas gambar": "Image quality",
   "Hapus cache": "Clear cache", Akun: "Account", Batal: "Cancel", Simpan: "Save", "Sinkronkan": "Sync by hand", "Sinkron perkiraan": "Estimated sync",
   "Mencari lirik...": "Looking for lyrics...", "Belum ada item pada kategori ini.": "Nothing here yet.", "Daftar lagu kosong.": "No songs.",
+  "Kecepatan putar": "Playback speed", "Ulang bagian": "Loop section", "Timer tidur": "Sleep timer",
+  "Hapus semua": "Clear all", "Riwayat pencarian": "Search history",
+  "Pintasan keyboard": "Keyboard shortcuts", "Lihat pintasan": "View shortcuts", Tutup: "Close", Spasi: "Space",
+  "Putar / jeda": "Play / pause", Cari: "Search", "Lagu berikutnya": "Next track", "Lagu sebelumnya": "Previous track",
+  "Maju 10 detik": "Forward 10 seconds", "Mundur 10 detik": "Back 10 seconds",
+  "Volume naik": "Volume up", "Volume turun": "Volume down", "Suka / batal suka": "Like / unlike",
+  Acak: "Shuffle", "Ulangi: mati / semua / satu": "Repeat: off / all / one", "Ulangi": "Repeat",
+  "Bisukan / bunyikan": "Mute / unmute", "Layar penuh": "Full screen",
+  "Tutup dialog / keluar layar penuh": "Close dialog / exit full screen", "Bantuan pintasan": "Shortcut help",
 };
 
 function translate(root) {
@@ -54,6 +63,11 @@ function wire() {
   $("btn-lib-sync").title = "Playlist baru";
   $("btn-lib-sync").addEventListener("click", () => createPlaylist());
   $("btn-sleep").addEventListener("click", (e) => { e.stopPropagation(); sleepMenu(e.clientX - 90, e.clientY - 240); });
+  $("btn-rate").addEventListener("click", (e) => { e.stopPropagation(); rateMenu(e.clientX - 90, e.clientY - 260); });
+  $("btn-ab").addEventListener("click", toggleAbLoop);
+  renderRateButton();
+  renderAbButton();
+  updateSleepButton();
   $("btn-mini").addEventListener("click", () => ytm("toggle_mini").catch(() => {}));
   $("btn-fullscreen").addEventListener("click", openOverlay);
   $("btn-close-overlay").addEventListener("click", closeOverlay);
@@ -61,7 +75,7 @@ function wire() {
   $("overlay-next").addEventListener("click", () => nextTrack("user"));
   $("overlay-prev").addEventListener("click", prevTrack);
   $("overlay-like").addEventListener("click", () => toggleLike(currentTrack()));
-  $("overlay-seek").addEventListener("input", (e) => seekTo((Number(e.target.value) / 1000) * duration()));
+  wireScrub($("overlay-seek"));
   $("global-search").addEventListener("focus", showSearchHistory);
   $("global-search").addEventListener("input", showSearchHistory);
   document.addEventListener("click", (e) => !e.target.closest(".search-wrap") && $("search-suggestions").classList.add("hidden"));
