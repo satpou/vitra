@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 /// The files the front end may keep; nothing else can be read or written.
-const STORES: [&str; 4] = ["session", "settings", "search_history", "local_history"];
+const STORES: [&str; 5] = ["session", "settings", "search_history", "local_history", "profile"];
 
 pub struct DataDir(pub PathBuf);
 
@@ -189,4 +189,22 @@ pub async fn toggle_mini(app: AppHandle) -> VitraResult<()> {
         .build()
         .map_err(|e| VitraError::InnerTube(format!("Mini player gagal dibuka: {e}")))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_profile_store() {
+        let dir = DataDir(PathBuf::from("/tmp/vitra-test"));
+        assert!(dir.store("profile").is_ok());
+    }
+
+    #[test]
+    fn rejects_unknown_store_names() {
+        let dir = DataDir(PathBuf::from("/tmp/vitra-test"));
+        assert!(dir.store("../profile").is_err());
+        assert!(dir.store("unknown").is_err());
+    }
 }
