@@ -62,10 +62,13 @@ function renderSections(host, sections) {
 // ---------- artist, album, playlist ----------
 async function openBrowseDetail(browseId, fallbackTitle) {
   if (!invoke || !browseId || browseId.startsWith("VL_demo")) return;
+  const request = ++state.detailRequest;
+  const epoch = state.accountEpoch;
   setStatus(`Memuat ${fallbackTitle}...`);
   try {
     const artist = browseId.startsWith("UC");
     const page = await ytm(artist ? "ytm_artist" : "ytm_detail", { browseId });
+    if (request !== state.detailRequest || epoch !== state.accountEpoch) return; // a newer page wins
     state.detailPage = artist ? { ...page, type: "artist" } : page;
     setStatus("");
     state.stageMode = "detail";
@@ -155,6 +158,10 @@ function renderDetailStage(host) {
 async function runSearch(query) {
   const q = query.trim();
   $("search-suggestions").classList.add("hidden");
+  const request = ++state.searchRequest;
+  state.suggestRequest += 1;
+  clearTimeout(state.suggestTimer);
+  const epoch = state.accountEpoch;
   if (!q) {
     setStageMode("home");
     return;
@@ -166,9 +173,12 @@ async function runSearch(query) {
   saveStore("search_history", searchHistory);
   setStatus(`Mencari "${q}"...`);
   try {
-    state.searchResults = await ytm("ytm_search_page", { query: q });
+    const results = await ytm("ytm_search_page", { query: q });
+    if (request !== state.searchRequest || epoch !== state.accountEpoch) return; // a newer search wins
+    state.searchResults = results;
     setStatus("");
   } catch {
+    if (request !== state.searchRequest || epoch !== state.accountEpoch) return;
     state.searchResults = { top: null, songs: [], albums: [], artists: [], playlists: [] };
   }
   state.stageMode = "search";
@@ -225,6 +235,15 @@ function showSearchHistory() {
   const box = $("search-suggestions");
   if ($("global-search").value.trim() || !searchHistory.length) return;
   box.innerHTML = "";
+  const head = el("div", "history-head", `<span>Riwayat pencarian</span><button class="history-clear" type="button">Hapus semua</button>`);
+  head.querySelector(".history-clear").addEventListener("click", (e) => {
+    e.stopPropagation();
+    searchHistory = [];
+    saveStore("search_history", searchHistory);
+    box.innerHTML = "";
+    box.classList.add("hidden");
+  });
+  box.appendChild(head);
   searchHistory.forEach((q) => {
     const row = el("div", "history-row", `<button class="suggestion-item" type="button">${esc(q)}</button><button class="icon-mini" type="button" title="Hapus">${Icon("x", 16)}</button>`);
     const [pick, remove] = row.querySelectorAll("button");
@@ -234,6 +253,7 @@ function showSearchHistory() {
       searchHistory = searchHistory.filter((s) => s !== q);
       saveStore("search_history", searchHistory);
       row.remove();
+      if (!searchHistory.length) box.classList.add("hidden");
     });
     box.appendChild(row);
   });
@@ -326,7 +346,7 @@ function renderHistoryStage(host) {
 }
 
 // ---------- profile ----------
-// Spotify-style profile: header with avatar and stats, top artists and
+// Profile: header with avatar and stats, top artists and
 // tracks, public playlists, recently played, then account entries. Every
 // number comes from the synced library and this computer's history;
 // YouTube Music has no follower counts to show.
@@ -358,8 +378,16 @@ async function editProfile() {
     },
   );
   if (!edited) return;
+  const previous = profile;
   profile = edited;
-  await saveProfile();
+  const saved = await saveProfile();
+  if (!saved) {
+    profile = previous;
+    renderProfile();
+    renderStage();
+    setStatus("Gagal menyimpan profil. Perubahan tidak disimpan.");
+    return;
+  }
   renderProfile();
   renderStage();
   setStatus("Profil disimpan.");
@@ -468,10 +496,105 @@ function settingRow(host, label, control) {
   host.appendChild(row);
 }
 
+// Custom dropdown instead of a native <select>: the stock macOS menu and its
+// harsh focus ring clash with the dark glass UI. Same contract as before —
+// options are [value, label] pairs and onChange fires only on a real change.
+let openChoiceMenu = null;
+
 function choice(options, value, onChange) {
-  const select = el("select", "modal-input", options.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${esc(l)}</option>`).join(""));
-  select.addEventListener("change", () => onChange(select.value));
-  return select;
+  let current = options.some(([v]) => v === value) ? value : options[0]?.[0];
+  const labelOf = (v) => options.find(([ov]) => ov === v)?.[1] ?? "";
+  const wrap = el("div", "v-select");
+  const trigger = el("button", "v-select-trigger",
+    `<span class="v-select-label">${esc(labelOf(current))}</span>${Icon("chevron-down", 15, "v-select-chevron")}`);
+  trigger.type = "button";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  wrap.appendChild(trigger);
+
+  let menu = null;
+  const close = (refocus = false) => {
+    if (!menu) return;
+    menu.remove();
+    menu = null;
+    if (openChoiceMenu === close) openChoiceMenu = null;
+    trigger.setAttribute("aria-expanded", "false");
+    wrap.classList.remove("open");
+    document.removeEventListener("pointerdown", onOutside, true);
+    document.removeEventListener("keydown", onKey, true);
+    removeEventListener("resize", onScrollResize, true);
+    removeEventListener("scroll", onScrollResize, true);
+    if (refocus) trigger.focus();
+  };
+  const onOutside = (e) => { if (!menu?.contains(e.target) && !wrap.contains(e.target)) close(); };
+  const onScrollResize = () => close();
+  const pick = (v) => {
+    const changed = v !== current;
+    current = v;
+    trigger.querySelector(".v-select-label").textContent = labelOf(v);
+    close(true);
+    if (changed) onChange(v);
+  };
+  const focusOption = (i) => {
+    const items = [...menu.querySelectorAll(".v-select-option")];
+    const item = items[(i + items.length) % items.length];
+    items.forEach((b) => b.classList.toggle("active", b === item));
+    item.focus();
+  };
+  const onKey = (e) => {
+    if (!menu) return;
+    const items = [...menu.querySelectorAll(".v-select-option")];
+    const at = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); focusOption(at + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); focusOption(at - 1); }
+    else if (e.key === "Home") { e.preventDefault(); focusOption(0); }
+    else if (e.key === "End") { e.preventDefault(); focusOption(items.length - 1); }
+    else if (e.key === "Tab") close();
+  };
+  const open = () => {
+    if (menu) return close();
+    openChoiceMenu?.();
+    menu = el("div", "v-select-menu");
+    menu.setAttribute("role", "listbox");
+    options.forEach(([v, l]) => {
+      const item = el("button", `v-select-option${v === current ? " selected" : ""}`,
+        `<span>${esc(l)}</span>${v === current ? Icon("check", 15, "v-select-check") : ""}`);
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(v === current));
+      item.addEventListener("click", () => pick(v));
+      item.addEventListener("pointerenter", () => {
+        menu.querySelectorAll(".v-select-option").forEach((b) => b.classList.toggle("active", b === item));
+      });
+      menu.appendChild(item);
+    });
+    document.body.appendChild(menu);
+    const r = trigger.getBoundingClientRect();
+    menu.style.minWidth = `${r.width}px`;
+    const below = innerHeight - r.bottom;
+    const flip = below < menu.offsetHeight + 12 && r.top > below;
+    menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = flip ? `${r.top - menu.offsetHeight - 6}px` : `${r.bottom + 6}px`;
+    menu.classList.toggle("flip", flip);
+    requestAnimationFrame(() => menu?.classList.add("show"));
+    trigger.setAttribute("aria-expanded", "true");
+    wrap.classList.add("open");
+    openChoiceMenu = close;
+    document.addEventListener("pointerdown", onOutside, true);
+    document.addEventListener("keydown", onKey, true);
+    addEventListener("resize", onScrollResize, true);
+    addEventListener("scroll", onScrollResize, true);
+    focusOption(Math.max(0, options.findIndex(([v]) => v === current)));
+  };
+  trigger.addEventListener("click", open);
+  trigger.addEventListener("keydown", (e) => {
+    if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key) && !menu) {
+      e.preventDefault();
+      open();
+    }
+  });
+  return wrap;
 }
 
 function field(value, placeholder, onChange, secret = false) {
@@ -538,6 +661,7 @@ function renderSettingsStage(host) {
     setStatus("Cache dihapus.");
   }));
   settingRow(box, "Profil", button("Lihat profil", () => setStageMode("profile")));
+  settingRow(box, "Pintasan keyboard", button("Lihat pintasan", showShortcuts));
   settingRow(box, "Akun", button("Keluar", logout));
 
   const f = settings.lastfm;
