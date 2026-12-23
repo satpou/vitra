@@ -1,16 +1,24 @@
 use sha1::{Digest, Sha1};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 
 const MAX_CACHE_BYTES: u64 = 300 * 1024 * 1024;
 const MAX_PARALLEL_DOWNLOADS: usize = 8;
+/// A burst of downloads must not turn into a burst of directory scans.
+const EVICT_MIN_INTERVAL_SECS: u64 = 60;
+/// A `.part` file older than this is a leftover from an interrupted
+/// download (a live one is renamed within seconds), not work in progress.
+const PART_ORPHAN_AGE_SECS: u64 = 3600;
 
 pub struct ImageCache {
     dir: PathBuf,
     http: reqwest::Client,
     sem: Arc<Semaphore>,
+    evicting: Arc<AtomicBool>,
+    last_evict_secs: Arc<AtomicU64>,
 }
 
 impl ImageCache {
@@ -21,6 +29,8 @@ impl ImageCache {
             dir,
             http,
             sem: Arc::new(Semaphore::new(MAX_PARALLEL_DOWNLOADS)),
+            evicting: Arc::new(AtomicBool::new(false)),
+            last_evict_secs: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -74,8 +84,21 @@ impl ImageCache {
             let _ = tokio::fs::rename(&tmp, &path).await;
         }
         let dir_clone = self.dir.clone();
+        let evicting = self.evicting.clone();
+        let last_evict_secs = self.last_evict_secs.clone();
         tokio::spawn(async move {
+            // At most one eviction scan at a time, and not more often
+            // than the minimum interval, however many downloads finish.
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            if now.saturating_sub(last_evict_secs.load(Ordering::Relaxed)) < EVICT_MIN_INTERVAL_SECS {
+                return;
+            }
+            if evicting.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            last_evict_secs.store(now, Ordering::Relaxed);
             evict_lru_if_needed(&dir_clone).await;
+            evicting.store(false, Ordering::Release);
         });
 
         let mime = detect_mime(&bytes);
@@ -132,12 +155,21 @@ async fn evict_lru_if_needed(dir: &PathBuf) {
     let mut total = 0u64;
     while let Ok(Some(entry)) = rd.next_entry().await {
         let p = entry.path();
-        if p.extension().and_then(|e| e.to_str()) != Some("bin") {
+        let ext = p.extension().and_then(|e| e.to_str());
+        if ext != Some("bin") && ext != Some("part") {
             continue;
         }
         if let Ok(meta) = entry.metadata().await {
+            let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
+            if ext == Some("part") {
+                // Clean up interrupted downloads while we are scanning anyway.
+                let age = SystemTime::now().duration_since(mtime).map_or(0, |d| d.as_secs());
+                if age >= PART_ORPHAN_AGE_SECS {
+                    let _ = tokio::fs::remove_file(&p).await;
+                }
+                continue;
+            }
             let len = meta.len();
-            let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             total = total.saturating_add(len);
             entries.push((mtime, len, p));
         }
