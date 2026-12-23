@@ -76,12 +76,19 @@ async function loadStore(name, fallback) {
   }
 }
 
-function saveStore(name, value) {
-  return invoke && !state.demo ? invoke("kv_set", { name, value: JSON.stringify(value) }).catch(() => {}) : Promise.resolve();
+async function saveStore(name, value) {
+  if (!invoke || state.demo) return false;
+  try {
+    await invoke("kv_set", { name, value: JSON.stringify(value) });
+    return true;
+  } catch (err) {
+    invoke("js_log", { message: `kv_set ${name}: ${err}` }).catch(() => {});
+    return false;
+  }
 }
 
 const settings = {
-  accent: "blue", lang: "id", onOpen: "pause", thumbs: "normal", volume: 76, muted: false,
+  accent: "blue", lang: "id", onOpen: "pause", thumbs: "normal", volume: 76, muted: false, playbackRate: 1,
   lastfm: { on: false, key: "", secret: "", session: "" },
   discord: { on: false, clientId: "" },
 };
@@ -109,10 +116,12 @@ async function loadSettings() {
   searchHistory = await loadStore("search_history", []);
   localHistory = await loadStore("local_history", []);
   profile = { displayName: "", bio: "", ...(await loadStore("profile", {})) };
+  if (!RATES.includes(settings.playbackRate)) settings.playbackRate = 1;
   state.volume = settings.volume;
   state.muted = settings.muted;
   applyAccent();
   showVolume();
+  renderRateButton();
 }
 
 const saveSettings = () => saveStore("settings", settings);
@@ -151,6 +160,7 @@ function setVolume(value, muted = false) {
 const toggleMute = () => setVolume(state.volume, !state.muted);
 
 function seekTo(sec) {
+  state.scrubbing = false;
   state.progressSec = Math.max(0, Math.min(sec, duration() || sec));
   postYtCmd({ cmd: "seek", sec: state.progressSec });
   renderPlayer();
@@ -179,6 +189,7 @@ function shuffled(list) {
 }
 
 function playNext(song) {
+  if (!song?.id) return;
   state.manual = state.manual.filter((s) => s.id !== song.id);
   state.queue = state.queue.filter((s, i) => i <= state.currentIndex || s.id !== song.id);
   state.manual.unshift(song);
@@ -247,6 +258,7 @@ function playlistMenu(x, y, song) {
 }
 
 function songMenu(x, y, song, extra = []) {
+  if (!song?.id) return;
   const liked = state.likedIds.has(song.id);
   showMenu(x, y, [
     ["Putar berikutnya", () => playNext(song)],
@@ -269,6 +281,7 @@ function songMenu(x, y, song, extra = []) {
 }
 
 async function toggleLike(song) {
+  if (!song?.id) return;
   const next = !state.likedIds.has(song.id);
   const set = (on) => {
     if (on) {
@@ -349,12 +362,41 @@ async function movePlaylistTrack(page, from, to) {
 // ---------- sleep timer ----------
 const sleep = { until: 0, endOfSong: false };
 
+// The moon button carries the minutes left, so the timer is visible at a glance.
+function updateSleepButton() {
+  const btn = $("btn-sleep");
+  if (!btn) return;
+  const badge = $("sleep-badge");
+  let label = "";
+  let title = "Timer tidur";
+  if (sleep.until) {
+    const mins = Math.max(1, Math.ceil((sleep.until - Date.now()) / 60000));
+    label = `${mins}m`;
+    title = `Timer tidur: ${mins} menit lagi`;
+  } else if (sleep.endOfSong) {
+    label = "♪";
+    title = "Timer tidur: berhenti di akhir lagu ini";
+  }
+  if (btn.dataset.sleepLabel === label) return;
+  btn.dataset.sleepLabel = label;
+  btn.classList.toggle("active", Boolean(label));
+  btn.title = title;
+  badge.textContent = label;
+  badge.classList.toggle("hidden", !label);
+}
+
+function resetSleepTimer() {
+  sleep.until = 0;
+  sleep.endOfSong = false;
+  updateSleepButton();
+}
+
 function sleepMenu(x, y) {
   const set = (minutes, endOfSong = false) => {
     sleep.until = minutes ? Date.now() + minutes * 60000 : 0;
     sleep.endOfSong = endOfSong;
     postYtCmd({ cmd: "vol", val: state.muted ? 0 : state.volume });
-    $("btn-sleep").classList.toggle("active", Boolean(minutes || endOfSong));
+    updateSleepButton();
     setStatus(minutes ? `Berhenti dalam ${minutes} menit.` : endOfSong ? "Berhenti di akhir lagu ini." : "Timer tidur mati.");
   };
   showMenu(x, y, [
@@ -365,11 +407,9 @@ function sleepMenu(x, y) {
 }
 
 function stopForSleep() {
-  sleep.until = 0;
-  sleep.endOfSong = false;
+  resetSleepTimer();
   state.playing = false;
   postYtCmd({ cmd: "pause" });
-  $("btn-sleep").classList.remove("active");
   renderPlayer();
   setTimeout(() => postYtCmd({ cmd: "vol", val: state.muted ? 0 : state.volume }), 600);
 }
@@ -377,12 +417,125 @@ function stopForSleep() {
 // Fade over the last 10 seconds.
 setInterval(() => {
   if (!sleep.until && !sleep.endOfSong) return;
-  const left = sleep.until ? (sleep.until - Date.now()) / 1000 : state.playerDuration - state.progressSec;
+  updateSleepButton();
+  const left = sleep.until ? (sleep.until - Date.now()) / 1000 : duration() - state.progressSec;
   if (sleep.until && left <= 0) stopForSleep();
+  // Demo/offline has no player to report the end of the song.
+  else if (sleep.endOfSong && left <= 0 && (currentTrack().demo || !state.embedPort)) stopForSleep();
   else if (state.playing && left < 10 && left >= 0 && !state.muted) {
     postYtCmd({ cmd: "vol", val: Math.round((state.volume * left) / 10) });
   }
 }, 250);
+
+// ---------- playback speed ----------
+const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const rateLabel = (rate) => `${rate}×`;
+
+function applyRate() {
+  postYtCmd({ cmd: "rate", val: settings.playbackRate || 1 });
+}
+
+function renderRateButton() {
+  const btn = $("btn-rate");
+  if (!btn) return;
+  const rate = settings.playbackRate || 1;
+  btn.textContent = rateLabel(rate);
+  btn.classList.toggle("active", rate !== 1);
+}
+
+function setRate(rate) {
+  settings.playbackRate = rate;
+  saveSettings();
+  renderRateButton();
+  applyRate();
+  setStatus(`Kecepatan putar ${rateLabel(rate)}`);
+}
+
+function rateMenu(x, y) {
+  showMenu(x, y, RATES.map((rate) => [
+    `${rate === settings.playbackRate ? "✓ " : ""}${rateLabel(rate)}`,
+    () => setRate(rate),
+  ]));
+}
+
+// ---------- A–B loop ("Ulang bagian") ----------
+const abLoop = { a: null, b: null };
+
+function renderAbButton() {
+  const btn = $("btn-ab");
+  if (!btn) return;
+  btn.textContent = abLoop.a === null || abLoop.b !== null ? "A–B" : "A";
+  btn.classList.toggle("active", abLoop.a !== null);
+}
+
+function clearAbLoop() {
+  abLoop.a = null;
+  abLoop.b = null;
+  renderAbButton();
+}
+
+// First click marks the start, second the end, third switches it off.
+function toggleAbLoop() {
+  if (!currentTrack().id) return;
+  if (abLoop.a === null) {
+    abLoop.a = state.progressSec;
+    setStatus(`Ulang bagian: mulai di ${fmtTime(abLoop.a)}. Klik lagi untuk titik akhir.`);
+  } else if (abLoop.b === null) {
+    if (state.progressSec <= abLoop.a + 0.5) {
+      setStatus("Titik akhir harus setelah titik mulai.");
+      return;
+    }
+    abLoop.b = state.progressSec;
+    setStatus(`Ulang bagian ${fmtTime(abLoop.a)}–${fmtTime(abLoop.b)}.`);
+  } else {
+    clearAbLoop();
+    setStatus("Ulang bagian mati.");
+    return;
+  }
+  renderAbButton();
+}
+
+// Called on every player tick; true when it jumped back to A.
+function checkAbLoop() {
+  if (abLoop.b === null || state.progressSec < abLoop.b) return false;
+  state.progressSec = abLoop.a;
+  postYtCmd({ cmd: "seek", sec: abLoop.a });
+  renderPlayer();
+  updateActiveLyricHighlight();
+  return true;
+}
+
+// ---------- shortcuts help ----------
+function showShortcuts() {
+  if (document.querySelector(".modal-back")) return; // one dialog at a time
+  const rows = [
+    ["Spasi", "Putar / jeda"],
+    ["⌘F", "Cari"],
+    ["⌘→", "Lagu berikutnya"],
+    ["⌘←", "Lagu sebelumnya"],
+    ["Shift+→", "Maju 10 detik"],
+    ["Shift+←", "Mundur 10 detik"],
+    ["⌘↑", "Volume naik"],
+    ["⌘↓", "Volume turun"],
+    ["⌘L", "Suka / batal suka"],
+    ["M", "Bisukan / bunyikan"],
+    ["S", "Acak"],
+    ["R", "Ulangi: mati / semua / satu"],
+    ["F", "Layar penuh"],
+    ["Esc", "Tutup dialog / keluar layar penuh"],
+    ["?", "Bantuan pintasan"],
+  ];
+  dialog(
+    `<h3>Pintasan keyboard</h3>
+     <div class="shortcut-list">${rows.map(([key, label]) => `<div class="shortcut-row"><kbd>${esc(key)}</kbd><span>${esc(label)}</span></div>`).join("")}</div>
+     <div class="modal-actions"><button class="pill-mini primary" data-ok type="button">Tutup</button></div>`,
+    (wrap, done) => {
+      const ok = wrap.querySelector("[data-ok]");
+      ok.addEventListener("click", () => done(null));
+      ok.focus();
+    },
+  );
+}
 
 // ---------- media keys, tray, mini player ----------
 function mediaAction(action) {
@@ -397,22 +550,27 @@ function mediaAction(action) {
 let nowKey = "";
 let nowAt = 0;
 // Tells macOS Now Playing and the mini player what is on; called from renderPlayer.
-function publishNowPlaying() {
+function publishNowPlaying(force = false) {
   const cur = currentTrack();
-  if (!invoke || !cur || cur.demo) return;
-  const key = `${cur.id}|${state.playing}|${Math.round(state.playerDuration)}`;
+  if (!invoke || cur.demo) return;
+  // No song (signed out, nothing loaded) publishes a cleared Now Playing.
+  const key = cur.id ? `${cur.id}|${state.playing}|${Math.round(state.playerDuration)}` : "none";
   const now = performance.now();
   const changed = key !== nowKey;
-  if (!changed && now - nowAt < 1000) return;
+  if (!changed && !force && now - nowAt < 1000) return;
   window.__TAURI__.event?.emit("mini-state", {
-    title: cur.title, artist: cur.artist, cover: sizeYtThumb(cur.thumbnail, 226),
-    playing: state.playing, position: state.progressSec, duration: duration(),
+    title: cur.id ? cur.title : "", artist: cur.id ? cur.artist : "",
+    cover: cur.id ? sizeYtThumb(cur.thumbnail, 226) : "",
+    playing: Boolean(cur.id && state.playing),
+    position: cur.id ? state.progressSec : 0, duration: cur.id ? duration() : 0,
   });
-  if (changed || now - nowAt > 5000) {
+  if (force || changed || now - nowAt > 5000) {
     invoke("now_playing", {
       now: {
-        title: cur.title, artist: cur.artist, album: cur.album || "", cover: sizeYtThumb(cur.thumbnail, 544),
-        duration: state.playerDuration || cur.durationSec || 0, position: state.progressSec, playing: state.playing,
+        title: cur.id ? cur.title : "", artist: cur.id ? cur.artist : "",
+        album: cur.id ? cur.album || "" : "", cover: cur.id ? sizeYtThumb(cur.thumbnail, 544) : "",
+        duration: cur.id ? state.playerDuration || cur.durationSec || 0 : 0,
+        position: cur.id ? state.progressSec : 0, playing: Boolean(cur.id && state.playing),
       },
     }).catch(() => {});
     nowAt = now;
@@ -499,7 +657,8 @@ async function restoreSession() {
 
 // ---------- keyboard ----------
 document.addEventListener("keydown", (e) => {
-  const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.type !== "range";
+  const typing = (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== "range")
+    || document.activeElement?.isContentEditable;
   if (e.metaKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     $("global-search").focus();
@@ -515,4 +674,19 @@ document.addEventListener("keydown", (e) => {
   else if (e.metaKey && e.key === "ArrowUp") run(() => setVolume(state.volume + 8));
   else if (e.metaKey && e.key === "ArrowDown") run(() => setVolume(state.volume - 8));
   else if (e.metaKey && e.key.toLowerCase() === "l") run(() => toggleLike(currentTrack()));
+  else if (e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey) run(() => !e.repeat && showShortcuts());
+  else if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "m") run(() => !e.repeat && toggleMute());
+  else if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+    run(() => {
+      if (e.repeat) return;
+      $("btn-shuffle").click();
+      setStatus(state.shuffle ? "Acak nyala." : "Acak mati.");
+    });
+  } else if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r") {
+    run(() => {
+      if (e.repeat) return;
+      $("btn-repeat").click();
+      setStatus(["Ulangi mati.", "Ulangi semua.", "Ulangi satu lagu."][state.repeat]);
+    });
+  }
 });
