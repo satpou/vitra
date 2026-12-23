@@ -56,6 +56,23 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// One library section after a refresh: the fresh list, unless the request
+/// failed or parsed empty while a saved list exists — then the saved list,
+/// and the section does not count as synced.
+fn merge_section<T: Clone>(
+    res: &VitraResult<Value>,
+    parse: fn(&Value) -> Vec<T>,
+    old: Option<&Vec<T>>,
+) -> (Vec<T>, bool) {
+    if let Ok(v) = res {
+        let fresh = parse(v);
+        if !fresh.is_empty() || old.is_none_or(|o| o.is_empty()) {
+            return (fresh, true);
+        }
+    }
+    (old.cloned().unwrap_or_default(), false)
+}
+
 pub fn sapisid_hash(sapisid: &str, ts: u64) -> String {
     let input = format!("{ts} {sapisid} {YTM_ORIGIN}");
     let mut hasher = Sha1::new();
@@ -162,15 +179,22 @@ impl InnerTubeClient {
         }
         let resp = request.json(&Value::Object(body)).send().await?;
 
+        // Status first: an expired session answers 401/403, and an error
+        // body is not always JSON, so parsing it first would report a
+        // misleading JSON error instead of what actually happened.
         let status = resp.status();
-        let val: Value = resp.json().await?;
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            return Err(VitraError::NotAuthenticated);
+        }
         if !status.is_success() {
-            let msg = val["error"]["message"]
-                .as_str()
-                .unwrap_or("Permintaan InnerTube gagal")
-                .to_string();
+            let text = resp.text().await.unwrap_or_default();
+            let msg = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
+                .unwrap_or_else(|| "Permintaan InnerTube gagal".to_string());
             return Err(VitraError::InnerTube(msg));
         }
+        let val: Value = resp.json().await?;
         Ok(val)
     }
 
@@ -181,14 +205,34 @@ impl InnerTubeClient {
                 return Ok(c);
             }
         }
-        let v = self.post(auth, "browse", json!({ "browseId": "FEmusic_home" })).await?;
-        let feed = HomeFeed {
-            sections: parse_home_sections(&v),
-            synced_at_secs: now_secs(),
-            from_cache: false,
-        };
-        self.write_home_cache(&feed).await;
-        Ok(feed)
+        match self.post(auth, "browse", json!({ "browseId": "FEmusic_home" })).await {
+            Ok(v) => {
+                let sections = parse_home_sections(&v);
+                if sections.is_empty() {
+                    // An empty parse must not replace a saved feed; without
+                    // one, answer empty but save nothing, so the next load retries.
+                    if let Some(mut c) = self.read_home_cache(u64::MAX).await.filter(|c| !c.sections.is_empty()) {
+                        c.from_cache = true;
+                        return Ok(c);
+                    }
+                    return Ok(HomeFeed { sections, synced_at_secs: now_secs(), from_cache: false });
+                }
+                let feed = HomeFeed { sections, synced_at_secs: now_secs(), from_cache: false };
+                self.write_home_cache(&feed).await;
+                Ok(feed)
+            }
+            Err(e) => {
+                // A failed refresh keeps showing the saved feed; only an
+                // expired session is reported, so the listener can sign in again.
+                if !matches!(e, VitraError::NotAuthenticated) {
+                    if let Some(mut c) = self.read_home_cache(u64::MAX).await.filter(|c| !c.sections.is_empty()) {
+                        c.from_cache = true;
+                        return Ok(c);
+                    }
+                }
+                Err(e)
+            }
+        }
     }
 
     pub async fn library(&self, auth: &AuthManager, force: bool) -> VitraResult<LibraryData> {
@@ -206,36 +250,35 @@ impl InnerTubeClient {
             self.post(auth, "browse", json!({ "browseId": "FEmusic_history" })),
         );
 
-        // A request that failed keeps the last saved copy instead of emptying the list.
         let old = self.read_library_cache(u64::MAX).await;
-        if old.is_none() && pl_res.is_err() && lm_res.is_err() && art_res.is_err() && hist_res.is_err() {
-            return Err(VitraError::InnerTube("Library gagal dimuat".into()));
+        if pl_res.is_err() && lm_res.is_err() && art_res.is_err() && hist_res.is_err() {
+            // Nothing refreshed: keep showing the saved library instead of
+            // erroring, unless the session expired or nothing is saved.
+            if !matches!(pl_res, Err(VitraError::NotAuthenticated)) {
+                let saved = old.filter(|c| {
+                    !c.playlists.is_empty() || !c.liked.is_empty() || !c.artists.is_empty() || !c.history.is_empty()
+                });
+                if let Some(mut c) = saved {
+                    c.from_cache = true;
+                    return Ok(c);
+                }
+            }
+            return Err(pl_res.err().unwrap_or_else(|| VitraError::InnerTube("Library gagal dimuat".into())));
         }
-        let playlists = pl_res
-            .as_ref()
-            .map(parse_playlists)
-            .unwrap_or_else(|_| old.as_ref().map(|o| o.playlists.clone()).unwrap_or_default());
-        let liked = lm_res
-            .as_ref()
-            .map(parse_song_list)
-            .unwrap_or_else(|_| old.as_ref().map(|o| o.liked.clone()).unwrap_or_default());
-        let artists = art_res
-            .as_ref()
-            .map(parse_artists)
-            .unwrap_or_else(|_| old.as_ref().map(|o| o.artists.clone()).unwrap_or_default());
-        let history = hist_res
-            .as_ref()
-            .map(parse_song_list)
-            .unwrap_or_else(|_| old.as_ref().map(|o| o.history.clone()).unwrap_or_default());
+        let (playlists, pl_ok) = merge_section(&pl_res, parse_playlists, old.as_ref().map(|o| &o.playlists));
+        let (liked, lm_ok) = merge_section(&lm_res, parse_song_list, old.as_ref().map(|o| &o.liked));
+        let (artists, art_ok) = merge_section(&art_res, parse_artists, old.as_ref().map(|o| &o.artists));
+        let (history, hist_ok) = merge_section(&hist_res, parse_song_list, old.as_ref().map(|o| &o.history));
 
-        let data = LibraryData {
-            playlists,
-            liked,
-            artists,
-            history,
-            synced_at_secs: now_secs(),
-            from_cache: false,
+        // The sync time only moves when every section really refreshed;
+        // otherwise it stays old, so the next load retries instead of
+        // trusting this mix for the whole cache lifetime.
+        let synced_at_secs = if pl_ok && lm_ok && art_ok && hist_ok {
+            now_secs()
+        } else {
+            old.as_ref().map_or(0, |o| o.synced_at_secs)
         };
+        let data = LibraryData { playlists, liked, artists, history, synced_at_secs, from_cache: false };
         self.write_library_cache(&data).await;
         Ok(data)
     }
